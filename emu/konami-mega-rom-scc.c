@@ -90,15 +90,25 @@ void __not_in_flash_func(scc_write)(void* context, uint16_t address, uint8_t val
 #endif
 
     konami_scc_t* c = (konami_scc_t*)context;
-    if (address % 0x2000 >= 0x1800) {
+    // Konami-SCC-adresdecode (per 8KB-segment, offset = adres % 0x2000):
+    //   0x0000-0x0FFF : gewone ROM — writes genegeerd (géén bankregister!)
+    //   0x1000-0x17FF : bankregister (0x5000/0x7000/0x9000/0xB000 + mirrors)
+    //   0x1800-0x1FFF : SCC-registervenster (alleen als segmentbank == 0x3F)
+    // Eerder pakte de decode het hele bereik 0x0000-0x17FF als bankregister;
+    // dat brak Metal Gear 2 (512KB): een ROM-write naar 0x4001 werd als
+    // bankwissel opgevat, zette bank 0x3F (grafiek-data) in pagina 0x4000 en
+    // de CPU voerde die data uit. Op hardware wordt 0x4001 gewoon genegeerd.
+    uint32_t off = address % 0x2000;
+    if (off >= 0x1800) {
         if (c->selected_pages[(address >> 13) % 8] == 0x3f) {
-            uint32_t reg = (address % 0x2000) - 0x1800;
+            uint32_t reg = off - 0x1800;
             if (reg <= 255)
                 scc_core_write(c, (uint8_t)reg, value);
         }
-    } else {
+    } else if (off >= 0x1000) {
         c->selected_pages[(address >> 13) % 8] = value & 0x3f;
     }
+    // off < 0x1000: gewone ROM, write genegeerd.
 }
 
 void __not_in_flash_func(scc_core_write)(konami_scc_t* c, uint8_t reg, uint8_t value)

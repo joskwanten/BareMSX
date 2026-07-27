@@ -599,6 +599,9 @@ void machine_dbg_dump(void)
            Z80_SP(cpu), Z80_IX(cpu), Z80_IY(cpu), cpu.iff1, cpu.im);
     printf("  slotreg=%02X subslotreg=%02X vdpStatus=%02X\n",
            slots_get_slot_register(&slots), subslots3.subslot_register, tms9918.vdpStatus);
+    printf("  scc bank_mask=%02X pages[2..5]=%02X %02X %02X %02X (0x4000/6000/8000/A000)\n",
+           konami_scc.bank_mask, konami_scc.selected_pages[2], konami_scc.selected_pages[3],
+           konami_scc.selected_pages[4], konami_scc.selected_pages[5]);
     printf("  @0000:");
     for (int k = 0; k < 8; k++) printf(" %02X", slots_read(&slots, (uint16_t)k));
     printf("  @0038:");
