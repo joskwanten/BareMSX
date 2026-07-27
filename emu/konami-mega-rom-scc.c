@@ -10,10 +10,19 @@
 void scc_init(konami_scc_t* context)
 {
     memset(context, 0, sizeof(konami_scc_t));
-    // Initiele bank-config (zoals de originele mapper)
-    context->selected_pages[5] = 1;
-    context->selected_pages[6] = 2;
-    context->selected_pages[7] = 4;
+    // Power-on-bankconfig: de vier 8KB-cartridgesegmenten (0x4000/0x6000/
+    // 0x8000/0xA000) staan bij het aanzetten lineair op bank 0/1/2/3, zodat
+    // de ROM aaneengesloten aanvoelt. page_index = (address>>13)%8, dus die
+    // segmenten zijn index 2/3/4/5. (De oude init zette per ongeluk index
+    // 5/6/7 — 6/7 zijn 0xC000-0xFFFF, buiten de cartridge — waardoor de
+    // segmenten op 0/0/0/1 stonden. Games die hun banks zelf zetten (Quarth,
+    // Salamander) merkten het niet; Metal Gear 2 leunt in zijn interrupt-
+    // routine op de bank-1-default van 0x6000-0x7FFF en liep zonder deze fix
+    // via RST 38 in oneindige recursie -> stack overflow -> reset-loop.)
+    context->selected_pages[2] = 0;
+    context->selected_pages[3] = 1;
+    context->selected_pages[4] = 2;
+    context->selected_pages[5] = 3;
 }
 
 void scc_set_rom(konami_scc_t* context, uint8_t* rom, uint32_t size)
