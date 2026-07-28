@@ -194,9 +194,12 @@ DISK.ROM; the first other file is the MSX BIOS.
 > entries, so a large ROM listed past #64 won't boot. The SDL desktop build
 > isn't affected by the 64 limit (only the 128 display cap). Listings are in
 > raw filesystem order, not sorted — use type-to-find in the menu to jump
-> straight to a title. (The menu browses `roms/` and `dsk/` directly and
-> doesn't descend into subfolders, so keep the files you want to boot in
-> those folders and trim the rest.)
+> straight to a title. The menu **navigates subfolders** of `roms/` and
+> `dsk/` (Enter a folder to descend, Esc to go up), so a per-game or
+> per-machine folder layout works. (Pico caveat: a ROM too big for RAM that
+> lives in a subfolder does not yet flash-stage across the reboot — keep
+> large ROMs in the top `roms/` folder on the Pico for now. The SDL build
+> has no such limit.)
 
 > **Recommended combo for disk support: a Philips VG-8020 BIOS + the
 > VY-0010 disk ROM.** That pairing is a genuine 1985 Dutch MSX1 setup
@@ -217,8 +220,8 @@ a real MSX1 (C-BIOS cannot boot disks) — dump one from a machine you own.
 | PgUp / PgDn | jump a page through the file list |
 | A-Z / 0-9 | type-to-find: filter the file list on name prefix |
 | Backspace | erase a search letter (or clear the field on the main screen) |
-| Enter / Space | select / open browser |
-| Esc | back |
+| Enter / Space | pick a file, or open the highlighted folder |
+| Esc | up one folder (or back to the main screen at the top level) |
 
 Pick a ROM for Slot 1, select **Start**. A solid blue screen at boot means no
 SD card (or no BIOS in `system/`) was found. **F11** returns from a game to

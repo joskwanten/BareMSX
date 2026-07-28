@@ -79,7 +79,8 @@ static void mapper_cycle(void)
 
 // browse sub-screen
 static int g_field;                 // which config field is being set (0..3)
-static const char *g_dir;           // storage folder for the browse
+static const char *g_dir;           // hoofdmap (roms/ of dsk/)
+static char g_subpath[STORAGE_MAX_NAME]; // huidige submap onder g_dir ("" = root)
 static char *g_target;              // config field to write
 static storage_entry_t g_list[128]; // 128 entries/map: ruim, en ~17KB
                                     // RAM gespaard (heap moet de tijdelijke
@@ -191,8 +192,9 @@ static void render_main(uint16_t *fb)
 static void render_browse(uint16_t *fb)
 {
     fill_screen(fb, COL_BG);
-    char title[40];
-    snprintf(title, sizeof title, "-- %s --", g_dir);
+    char title[STORAGE_MAX_NAME + 16]; // draw_text clipt zelf op 32 kolommen
+    if (g_subpath[0]) snprintf(title, sizeof title, "-- %s/%s --", g_dir, g_subpath);
+    else              snprintf(title, sizeof title, "-- %s --", g_dir);
     draw_text(fb, 3, 1, title, COL_TITLE, COL_BG);
 
     // Zoekveld: getypte letters filteren de lijst op naam-prefix.
@@ -214,12 +216,20 @@ static void render_browse(uint16_t *fb)
         int idx = g_btop + i;
         int row = 3 + i;
         bool sel = (idx == g_bsel);
+        storage_entry_t *e = &g_list[g_fidx[idx]];
         if (sel) fill_row(fb, row, COL_SEL_BG);
-        draw_text(fb, 2, row, g_list[g_fidx[idx]].name,
-                  sel ? COL_SEL_TEXT : COL_TEXT, sel ? COL_SEL_BG : COL_BG);
+        // Mappen krijgen een "/"-suffix en (indien niet geselecteerd) cyaan.
+        uint32_t fg = sel ? COL_SEL_TEXT : (e->is_dir ? COL_TITLE : COL_TEXT);
+        if (e->is_dir) {
+            char d[STORAGE_MAX_NAME + 1];
+            snprintf(d, sizeof d, "%s/", e->name);
+            draw_text(fb, 2, row, d, fg, sel ? COL_SEL_BG : COL_BG);
+        } else {
+            draw_text(fb, 2, row, e->name, fg, sel ? COL_SEL_BG : COL_BG);
+        }
     }
 
-    draw_text(fb, 2, 22, "type=find pgup/dn enter esc", COL_DIM, COL_BG);
+    draw_text(fb, 2, 22, "type=find enter=open esc=up", COL_DIM, COL_BG);
 }
 
 void menu_render(uint16_t *fb)
@@ -241,6 +251,20 @@ void menu_init(const uint8_t *bios, menu_config_t *cfg)
     g_sel = 0;
 }
 
+// Bouw de lijst voor de huidige map (g_dir + evt. g_subpath) en reset het
+// zoekveld. Aangeroepen bij openen, in- en uitzoomen van submappen.
+static void browse_relist(void)
+{
+    char dir[STORAGE_MAX_NAME * 2];
+    if (g_subpath[0]) snprintf(dir, sizeof dir, "%s/%s", g_dir, g_subpath);
+    else              snprintf(dir, sizeof dir, "%s", g_dir);
+    int n = storage_list(dir, g_list, (int)(sizeof g_list / sizeof g_list[0]));
+    g_list_n = (n < 0) ? 0 : n;
+    g_search_len = 0;
+    g_search[0] = 0;
+    refilter(); // ook: g_bsel/g_btop naar 0
+}
+
 static void open_browse(int sel)
 {
     g_field = sel;
@@ -248,11 +272,8 @@ static void open_browse(int sel)
     g_target = (sel == SEL_SLOT1) ? g_cfg->slot1
              : (sel == SEL_SLOT2) ? g_cfg->slot2
              : g_cfg->diskA;
-    int n = storage_list(g_dir, g_list, (int)(sizeof g_list / sizeof g_list[0]));
-    g_list_n = (n < 0) ? 0 : n;
-    g_search_len = 0;
-    g_search[0] = 0;
-    refilter(); // ook: g_bsel/g_btop naar 0
+    g_subpath[0] = 0;
+    browse_relist();
     g_mode = MODE_BROWSE;
 }
 
@@ -294,9 +315,24 @@ void menu_input(menu_input_t in)
             break;
         case MENU_ENTER:
             if (g_fn > 0) {
-                snprintf(g_target, STORAGE_MAX_NAME, "%s", g_list[g_fidx[g_bsel]].name);
-                if (g_field == SEL_SLOT1) g_cfg->mapper1 = -1; // nieuwe ROM -> auto
-                g_mode = MODE_MAIN;
+                storage_entry_t *e = &g_list[g_fidx[g_bsel]];
+                if (e->is_dir) {
+                    // Submap in: naam aan g_subpath plakken en opnieuw lijsten.
+                    char np[STORAGE_MAX_NAME];
+                    if (g_subpath[0]) snprintf(np, sizeof np, "%s/%s", g_subpath, e->name);
+                    else              snprintf(np, sizeof np, "%s", e->name);
+                    snprintf(g_subpath, sizeof g_subpath, "%s", np);
+                    browse_relist();
+                } else {
+                    // Bestand: sla het pad RELATIEF t.o.v. g_dir op, zodat de
+                    // frontend storage_load(SD_ROMS/SD_DSK, target) kan doen.
+                    if (g_subpath[0])
+                        snprintf(g_target, STORAGE_MAX_NAME, "%s/%s", g_subpath, e->name);
+                    else
+                        snprintf(g_target, STORAGE_MAX_NAME, "%s", e->name);
+                    if (g_field == SEL_SLOT1) g_cfg->mapper1 = -1; // nieuwe ROM -> auto
+                    g_mode = MODE_MAIN;
+                }
             }
             break;
         case MENU_DEL: // Backspace: een zoekletter wissen
@@ -305,7 +341,16 @@ void menu_input(menu_input_t in)
                 refilter();
             }
             break;
-        case MENU_BACK: g_mode = MODE_MAIN; break;
+        case MENU_BACK:
+            if (g_subpath[0]) {
+                // Een submap-niveau omhoog.
+                char *slash = strrchr(g_subpath, '/');
+                if (slash) *slash = 0; else g_subpath[0] = 0;
+                browse_relist();
+            } else {
+                g_mode = MODE_MAIN; // op de root: terug naar het hoofdscherm
+            }
+            break;
         }
     }
 }
